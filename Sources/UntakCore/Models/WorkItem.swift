@@ -1,0 +1,91 @@
+import Foundation
+import SwiftData
+
+@Model
+public final class WorkItem {
+    public var id = UUID()
+    public var title: String
+    public var summary: String = ""
+    public var kind: ItemKind = ItemKind.task
+    public var status: ItemStatus = ItemStatus.captured
+    public var priority: ItemPriority = ItemPriority.normal
+    public var dueDate: Date?
+    public var waitingOn: String?
+    public var isBlocked = false
+    public var blockedReason: String?
+    public var snoozeUntil: Date?
+    public var createdAt = Date.now
+    public var updatedAt = Date.now
+    public var lastTouchedAt = Date.now
+    public var project: Project?
+
+    @Relationship(deleteRule: .cascade, inverse: \Entry.item)
+    public var entries: [Entry] = []
+
+    public init(title: String, kind: ItemKind = .task, status: ItemStatus = .captured, priority: ItemPriority = .normal) {
+        self.title = title
+        self.kind = kind
+        self.status = status
+        self.priority = priority
+    }
+
+    public func touch(_ date: Date = .now) {
+        updatedAt = date
+        lastTouchedAt = date
+    }
+
+    public func addEntry(_ text: String, type: EntryType = .note, at date: Date = .now) {
+        entries.append(Entry(text: text, type: type, createdAt: date))
+        touch(date)
+    }
+}
+
+@Model
+public final class Entry {
+    public var text: String
+    public var type: EntryType = EntryType.note
+    public var createdAt = Date.now
+    public var item: WorkItem?
+
+    public init(text: String, type: EntryType = .note, createdAt: Date = .now) {
+        self.text = text
+        self.type = type
+        self.createdAt = createdAt
+    }
+}
+
+@Model
+public final class Project {
+    public var name: String
+    public var aliases: [String] = []
+    public var isCurrentFocus = false
+
+    @Relationship(inverse: \WorkItem.project)
+    public var items: [WorkItem] = []
+
+    public init(name: String, aliases: [String] = []) {
+        self.name = name
+        self.aliases = aliases
+    }
+
+    public func matches(_ text: String) -> Bool {
+        let t = text.lowercased()
+        return ([name] + aliases).contains { !$0.isEmpty && t.contains($0.lowercased()) }
+    }
+}
+
+@Model
+public final class Capture {
+    public var text: String
+    public var reply: String = ""
+    public var isUser = true
+    public var createdAt = Date.now
+    public var itemIDs: [UUID] = []
+
+    public init(text: String, reply: String = "", isUser: Bool = true, itemIDs: [UUID] = []) {
+        self.text = text
+        self.reply = reply
+        self.isUser = isUser
+        self.itemIDs = itemIDs
+    }
+}
