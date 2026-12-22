@@ -13,7 +13,10 @@ import Testing
                   "SU8 is the priority now",
                   "Waiting on Brian for an answer about the enrollment issue",
                   "Maybe App Attest could help registration",
-                  "I finished the enrollment issue"] {
+                  "I finished the enrollment issue",
+                  "I need to get the HTTP/HTTPS issue for SU8 fixed ASAP",
+                  "I need to make sure the agentless rc has been released to EA",
+                  "At some point I need to review my email inbox"] {
             let reply = await CaptureService.capture(m, in: ctx)
             print("YOU:", m, "\nBOT:", reply)
         }
