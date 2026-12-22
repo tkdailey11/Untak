@@ -4,7 +4,7 @@ import SwiftUI
 struct MenuBarCapture: View {
     @Environment(\.modelContext) private var context
     @State private var input = ""
-    @State private var reply = ""
+    @State private var last: Capture?
     @State private var busy = false
     @FocusState private var focused: Bool
 
@@ -14,7 +14,10 @@ struct MenuBarCapture: View {
                 .focused($focused)
                 .onSubmit(send)
             if busy { ProgressView().controlSize(.small) }
-            if !reply.isEmpty { Text(reply).font(.callout).foregroundStyle(.secondary) }
+            if let last {
+                Text(last.reply).font(.callout).foregroundStyle(.secondary)
+                MergeButton(capture: last)
+            }
         }
         .padding()
         .frame(width: 320)
@@ -30,7 +33,7 @@ struct MenuBarCapture: View {
         input = ""
         busy = true
         Task {
-            reply = await CaptureService.capture(text, in: context)
+            last = await CaptureService.capture(text, in: context)
             busy = false
         }
     }

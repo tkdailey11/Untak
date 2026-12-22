@@ -14,11 +14,12 @@ public enum AIAvailability {
 
 @MainActor
 public enum CaptureService {
-    /// Returns the reply to show. Never throws away the user's text.
-    public static func capture(_ text: String, in context: ModelContext) async -> String {
+    /// Returns the saved message and its reply. Never throws away the user's text.
+    @discardableResult
+    public static func capture(_ text: String, in context: ModelContext, project: Project? = nil) async -> Capture? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return "" }
-        guard AIAvailability.message == nil else { return fallback(text, in: context) }
+        guard !text.isEmpty else { return nil }
+        guard AIAvailability.message == nil else { return fallback(text, in: context, project: project) }
         do {
             let items = (try? context.fetch(FetchDescriptor<WorkItem>())) ?? []
             let projects = (try? context.fetch(FetchDescriptor<Project>())) ?? []
@@ -32,18 +33,20 @@ public enum CaptureService {
             Message: \(text)
             """
             let result = try await session.respond(to: prompt, generating: CaptureResult.self).content
-            return try CaptureApplier.apply(result, rawText: text, in: context).reply
+            return try CaptureApplier.apply(result, rawText: text, in: context, project: project).capture
         } catch {
-            return fallback(text, in: context)
+            return fallback(text, in: context, project: project)
         }
     }
 
-    private static func fallback(_ text: String, in context: ModelContext) -> String {
+    private static func fallback(_ text: String, in context: ModelContext, project: Project?) -> Capture {
         let item = WorkItem(title: text)
         context.insert(item)
-        context.insert(Capture(text: text, reply: "Saved as captured.", itemIDs: [item.id]))
+        item.project = project ?? (try? context.fetch(FetchDescriptor<Project>()))?.first { $0.matches(text) }
+        let capture = Capture(text: text, reply: "Saved as captured.", itemIDs: [item.id])
+        context.insert(capture)
         try? context.save()
-        return "Saved as captured."
+        return capture
     }
 
     /// Cheap keyword overlap + recency so the small context window is never an issue.

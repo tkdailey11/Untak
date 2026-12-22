@@ -9,7 +9,10 @@ struct UntakApp: App {
     init() {
         let dir = URL.applicationSupportDirectory.appending(path: "Untak", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let config = ModelConfiguration(url: dir.appending(path: "Untak.store"))
+        let testing = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        let config = testing
+            ? ModelConfiguration(isStoredInMemoryOnly: true)
+            : ModelConfiguration(url: dir.appending(path: "Untak.store"))
         container = try! ModelContainer(for: WorkItem.self, Entry.self, Project.self, Capture.self, configurations: config)
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate()

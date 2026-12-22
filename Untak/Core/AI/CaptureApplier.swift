@@ -4,8 +4,12 @@ import SwiftData
 /// Applies model output to SwiftData. Kept free of the model so it is unit-testable.
 @MainActor
 public enum CaptureApplier {
-    public static func apply(_ result: CaptureResult, rawText: String, in context: ModelContext, now: Date = .now) throws -> (items: [WorkItem], reply: String) {
+    /// `current` is the project the message was typed under, if any.
+    @discardableResult
+    public static func apply(_ result: CaptureResult, rawText: String, in context: ModelContext, project current: Project? = nil, now: Date = .now) throws -> (items: [WorkItem], reply: String, capture: Capture) {
         var touched: [WorkItem] = []
+        var created: [WorkItem] = []
+        var offer: (new: WorkItem, related: WorkItem)?
         var handled = false
         var notes: [String] = []
         let items = try context.fetch(FetchDescriptor<WorkItem>())
@@ -15,11 +19,19 @@ public enum CaptureApplier {
         let task = newTaskTitle(in: rawText)
         var focused = false
 
-        for a in result.actions {
+        // Don't finish, drop or block anything the message didn't ask to. If that's all the
+        // model came up with, the message is something new.
+        var actions = result.actions.filter { supports($0.action, rawText) }
+        if actions.isEmpty, var first = result.actions.first {
+            first.action = .create
+            first.title = "" // the user's words, not the model's reading of them
+            actions = [first]
+        }
+
+        for a in actions {
             var title = a.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            if task != nil && !supports(a.action, rawText) { continue }
             // A project name alone isn't a title for the task.
-            if let task, title.isEmpty || isProjectName(title, a, projects) { title = task }
+            if title.isEmpty || isProjectName(title, a, projects) { title = task ?? rawText }
 
             // "X is the priority now" sets the focus project; it is not an item.
             if a.makeFocus, impliesFocus(rawText), let name = grounded(clean(a.project) ?? clean(title), in: rawText, projects: projects) {
@@ -33,10 +45,22 @@ public enum CaptureApplier {
             }
 
             var item = find(title, in: items.filter { $0.status.isActive || a.action == .update }) ?? find(title, in: items)
-            // A new task may not overwrite an item that merely has a similar title.
-            if task != nil, a.action == .create, item?.title.lowercased() != title.lowercased() { item = nil }
+            // Related isn't the same: keep the message as its own item and offer to merge.
+            var related: WorkItem?
+            if let match = item, match.status.isActive, [.create, .update, .addEntry].contains(a.action),
+               !namesExplicitly(match, a.action, in: rawText) {
+                related = match
+                item = nil
+            }
 
-            if item == nil {
+            if let related {
+                let new = WorkItem(title: task ?? rawText)
+                context.insert(new)
+                new.project = related.project
+                item = new
+                created.append(new)
+                if offer == nil { offer = (new, related) }
+            } else if item == nil {
                 // Never invent an item just to complete, drop or unblock it.
                 guard [.create, .update, .addEntry, .block].contains(a.action) else {
                     handled = true
@@ -46,10 +70,12 @@ public enum CaptureApplier {
                 let new = WorkItem(title: grounded(title: title, in: rawText) ?? task ?? rawText)
                 context.insert(new)
                 item = new
+                created.append(new)
             } else if a.action == .create, item!.status.isActive == false {
                 let new = WorkItem(title: grounded(title: title, in: rawText) ?? task ?? rawText)
                 context.insert(new)
                 item = new
+                created.append(new)
             }
             guard let item else { continue }
 
@@ -69,20 +95,20 @@ public enum CaptureApplier {
             case .drop: item.status = .dropped
             case .block: item.isBlocked = true; item.blockedReason = a.note.isEmpty ? nil : a.note
             case .unblock: item.isBlocked = false; item.blockedReason = nil
-            case .addEntry: if !a.note.isEmpty { item.addEntry(a.note) }
+            case .addEntry: if !a.note.isEmpty && related == nil { item.addEntry(a.note) }
             case .create, .update: break
             }
             item.touch(now)
             touched.append(item)
-            notes.append(describe(a.action, item))
+            notes.append(describe(related == nil ? a.action : .create, item))
         }
 
         if let task, touched.isEmpty, !(focused && rawText.localizedCaseInsensitiveContains("focus")) {
             let item = WorkItem(title: task, status: .actionable)
             context.insert(item)
             if impliesUrgency(rawText) { item.priority = .urgent }
-            if let name = projects.first(where: { $0.matches(rawText) })?.name { item.project = project(named: name, in: &projects, context: context) }
             touched.append(item)
+            created.append(item)
             notes.removeAll { $0.hasPrefix("I couldn't find") }
             notes.append(describe(.create, item))
         }
@@ -91,13 +117,50 @@ public enum CaptureApplier {
             let item = WorkItem(title: rawText)
             context.insert(item)
             touched.append(item)
+            created.append(item)
+        }
+        // Naming a project files new items under it; so does typing inside one.
+        let named = projects.first { $0.matches(rawText) }
+        for item in created {
+            if let project = named ?? current ?? item.project { item.project = project }
         }
         if touched.isEmpty && notes.isEmpty { notes.append("Saved as captured.") }
         if task == nil && touched.count == 1 && result.actions.isEmpty { notes = ["Saved as captured."] }
         let reply = notes.joined(separator: " ")
-        context.insert(Capture(text: rawText, reply: reply, itemIDs: touched.map(\.id)))
+        let capture = Capture(text: rawText, reply: reply, itemIDs: touched.map(\.id))
+        capture.newItemID = offer?.new.id
+        capture.relatedItemID = offer?.related.id
+        context.insert(capture)
         try context.save()
-        return (touched, reply)
+        return (touched, reply, capture)
+    }
+
+    /// The items a capture could still merge; nil once merged or if either is gone.
+    static func mergeOffer(for capture: Capture, in items: [WorkItem]) -> (new: WorkItem, related: WorkItem)? {
+        guard let new = items.first(where: { $0.id == capture.newItemID }),
+              let related = items.first(where: { $0.id == capture.relatedItemID }) else { return nil }
+        return (new, related)
+    }
+
+    /// Folds the new item into the related one as a note.
+    static func merge(_ capture: Capture, in context: ModelContext) throws {
+        let items = try context.fetch(FetchDescriptor<WorkItem>())
+        guard let (new, related) = mergeOffer(for: capture, in: items) else { return }
+        related.addEntry(capture.text)
+        for entry in new.entries { entry.item = related }
+        capture.itemIDs = capture.itemIDs.map { $0 == new.id ? related.id : $0 }
+        capture.newItemID = nil
+        capture.relatedItemID = nil
+        capture.reply = "Added to \"\(related.title)\"."
+        context.delete(new)
+        try context.save()
+    }
+
+    /// A change goes straight to an existing item only when the message says which.
+    static func namesExplicitly(_ item: WorkItem, _ action: ActionKind, in text: String) -> Bool {
+        if item.title.contains(" ") && text.localizedCaseInsensitiveContains(item.title) && newTaskTitle(in: text) == nil { return true }
+        let noteCues = ["tried", "found", "learned", "decided", "turns out", "realized", "note:"]
+        return action == .addEntry && newTaskTitle(in: text) == nil && noteCues.contains { text.localizedCaseInsensitiveContains($0) }
     }
 
     /// The model often invents a priority; only honor one when the message signals it.
@@ -128,7 +191,7 @@ public enum CaptureApplier {
         case .create, .update, .addEntry: return true
         case .block: cues = ["block", "stuck", "waiting", "can't", "cannot", "depends on", "held up", "on hold"]
         case .unblock: cues = ["unblock", "no longer blocked"]
-        case .complete: cues = ["finished", "completed", "done", "i fixed", "i released", "resolved"]
+        case .complete: cues = ["finished", "completed", "done", "i fixed", "i released", "resolved", "shipped", "closed", "merged", "wrapped up", "got the"]
         case .drop: cues = ["drop", "cancel", "no longer"]
         }
         return cues.contains { text.localizedCaseInsensitiveContains($0) }

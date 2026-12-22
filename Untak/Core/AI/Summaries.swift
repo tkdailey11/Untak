@@ -22,6 +22,16 @@ public enum Summaries {
         let label = days == 1 ? "today" : "the last \(days) days"
         guard !recent.isEmpty else { return "Nothing touched \(label)." }
 
+        let groups = Dictionary(grouping: recent) { $0.project?.name ?? "" }
+        guard groups.keys.contains(where: { !$0.isEmpty }) else { return sections(recent, since: since) }
+        // Projects by name, items without one last.
+        return groups.keys.sorted { ($0.isEmpty ? 1 : 0, $0) < ($1.isEmpty ? 1 : 0, $1) }
+            .map { "— \($0.isEmpty ? "No project" : $0) —\n\(sections(groups[$0]!, since: since))" }
+            .joined(separator: "\n\n")
+    }
+
+    private static func sections(_ recent: [WorkItem], since: Date) -> String {
+
         let learnings = recent.flatMap { i in
             i.entries.filter { $0.createdAt >= since && [.learned, .decision, .tried].contains($0.type) }
                 .sorted { $0.createdAt < $1.createdAt }

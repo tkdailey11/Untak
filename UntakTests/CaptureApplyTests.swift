@@ -18,7 +18,7 @@ import Testing
         _ = try CaptureApplier.apply(.init(actions: [action(.create, "Answer from Brian", waitingOn: "Brian")], reply: "ok"), rawText: "waiting on an answer from Brian", in: ctx)
         var items = try ctx.fetch(FetchDescriptor<WorkItem>())
         #expect(items.first?.status == .waiting)
-        _ = try CaptureApplier.apply(.init(actions: [action(.complete, "answer from brian")], reply: "ok"), rawText: "got it", in: ctx)
+        _ = try CaptureApplier.apply(.init(actions: [action(.complete, "answer from brian")], reply: "ok"), rawText: "got the answer", in: ctx)
         items = try ctx.fetch(FetchDescriptor<WorkItem>())
         #expect(items.count == 1 && items[0].status == .done)
     }
@@ -124,5 +124,86 @@ import Testing
     @Test func rewordedTitlesAreKept() throws {
         #expect(CaptureApplier.grounded(title: "Investigate DDM handling of restrictions",
                                         in: "Need to investigate whether DDM handles app install restrictions") != nil)
+    }
+}
+
+@MainActor @Suite struct RelatedItemTests {
+    let context: ModelContext
+    let project = Project(name: "SU8")
+    let logs = WorkItem(title: "Analyze Brian logs", status: .actionable)
+
+    init() throws {
+        context = ModelContext(try ModelContainer(for: WorkItem.self, Entry.self, Project.self, Capture.self,
+                                                  configurations: ModelConfiguration(isStoredInMemoryOnly: true)))
+        context.insert(project)
+        context.insert(logs)
+        logs.project = project
+    }
+
+    func apply(_ kind: ActionKind, _ title: String, _ text: String, note: String = "", current: Project? = nil) throws -> Capture {
+        let action = CaptureAction(action: kind, title: title, status: .unchanged, kind: .unchanged, priority: .unchanged,
+                                   waitingOn: "", due: "", project: "", note: note, makeFocus: false)
+        return try CaptureApplier.apply(.init(actions: [action], reply: ""), rawText: text, in: context, project: current).capture
+    }
+
+    func items() throws -> [WorkItem] { try context.fetch(FetchDescriptor<WorkItem>()) }
+
+    @Test func relatedMessageBecomesItsOwnItemInTheSameProject() throws {
+        let capture = try apply(.update, "Analyze Brian logs", "I need to send Brian the log summary")
+        #expect(try items().count == 2)
+        #expect(logs.title == "Analyze Brian logs" && logs.entries.isEmpty)
+        let offer = try #require(CaptureApplier.mergeOffer(for: capture, in: try items()))
+        #expect(offer.related === logs && offer.new.project === project)
+    }
+
+    @Test func mergingFoldsTheNewItemIntoTheRelatedOne() throws {
+        let capture = try apply(.update, "Analyze Brian logs", "Brian sent a second log file")
+        try CaptureApplier.merge(capture, in: context)
+        #expect(try items() == [logs])
+        #expect(logs.entries.map(\.text) == ["Brian sent a second log file"])
+        #expect(capture.itemIDs == [logs.id] && capture.newItemID == nil)
+    }
+
+    @Test func explicitNotesAndCompletionsStillApplyDirectly() throws {
+        _ = try apply(.addEntry, "Analyze Brian logs", "Tried filtering the logs, no change", note: "Filtering: no change")
+        #expect(try items().count == 1 && logs.entries.count == 1)
+        _ = try apply(.complete, "Analyze Brian logs", "I finished the log analysis")
+        #expect(try items().count == 1 && logs.status == .done)
+    }
+
+    @Test func namingAProjectOrTypingInsideOneFilesTheItem() throws {
+        _ = try apply(.create, "Write release notes", "Write release notes for su8")
+        _ = try apply(.create, "Order hardware", "Order hardware", current: project)
+        _ = try apply(.create, "Add tests", "Add tests")
+        let byTitle = Dictionary(uniqueKeysWithValues: try items().map { ($0.title, $0.project?.name) })
+        #expect(byTitle["Write release notes"] == "SU8")
+        #expect(byTitle["Order hardware"] == "SU8")
+        #expect(byTitle["Add tests"] == .some(nil))
+    }
+
+    @Test(arguments: [ActionKind.complete, .drop, .unblock, .block])
+    func shortMessageIsSavedWhenTheModelMisreadsIt(_ misread: ActionKind) throws {
+        let capture = try apply(misread, "Test RC", "Test RC for SU8")
+        let new = try #require(try items().first { $0 !== logs })
+        #expect(new.title == "Test RC for SU8" && new.project === project && new.status != .done && !new.isBlocked)
+        #expect(!capture.reply.contains("couldn't find"))
+    }
+
+    @Test func misreadNeverChangesAnExistingItem() throws {
+        _ = try apply(.complete, "Analyze Brian logs", "Analyze the new logs")
+        #expect(logs.status == .actionable)
+        #expect(try items().count == 2)
+    }
+
+    @Test func projectNamesMatchWholeWordsOnly() {
+        #expect(!Project(name: "DD").matches("add a test"))
+        #expect(Project(name: "SU8").matches("the SU8, then"))
+    }
+
+    @Test func checkpointGroupsByProject() {
+        let other = WorkItem(title: "Loose end", status: .actionable)
+        let text = Summaries.checkpoint([logs, other], days: 1)
+        #expect(text.hasPrefix("— SU8 —"))
+        #expect(text.contains("— No project —"))
     }
 }

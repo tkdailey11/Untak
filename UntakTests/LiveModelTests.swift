@@ -16,8 +16,9 @@ import Testing
                   "I finished the enrollment issue",
                   "I need to get the HTTP/HTTPS issue for SU8 fixed ASAP",
                   "I need to make sure the agentless rc has been released to EA",
-                  "At some point I need to review my email inbox"] {
-            let reply = await CaptureService.capture(m, in: ctx)
+                  "At some point I need to review my email inbox",
+                  "Test RC for SU8"] {
+            let reply = await CaptureService.capture(m, in: ctx)?.reply ?? ""
             print("YOU:", m, "\nBOT:", reply)
         }
         for i in try ctx.fetch(FetchDescriptor<WorkItem>()) {

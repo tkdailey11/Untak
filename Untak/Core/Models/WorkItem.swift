@@ -94,8 +94,11 @@ public final class Project {
     }
 
     public func matches(_ text: String) -> Bool {
-        let t = text.lowercased()
-        return ([name] + aliases).contains { !$0.isEmpty && t.contains($0.lowercased()) }
+        // Whole words, so a project called "DD" isn't found inside "add".
+        ([name] + aliases).contains { candidate in
+            !candidate.isEmpty && text.range(of: "(?<![A-Za-z0-9])\(NSRegularExpression.escapedPattern(for: candidate))(?![A-Za-z0-9])",
+                                             options: [.regularExpression, .caseInsensitive]) != nil
+        }
     }
 }
 
@@ -106,6 +109,9 @@ public final class Capture {
     public var isUser = true
     public var createdAt = Date.now
     public var itemIDs: [UUID] = []
+    /// While both are set, the reply offers to fold the new item into the related one.
+    public var newItemID: UUID?
+    public var relatedItemID: UUID?
 
     public init(text: String, reply: String = "", isUser: Bool = true, itemIDs: [UUID] = []) {
         self.text = text
