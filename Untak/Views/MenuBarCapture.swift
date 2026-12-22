@@ -18,8 +18,11 @@ struct MenuBarCapture: View {
         }
         .padding()
         .frame(width: 320)
-        .onAppear { focused = true }
-        .onReceive(NotificationCenter.default.publisher(for: .showQuickCapture)) { _ in focused = true }
+        // After a yield: focus set during `onAppear` is dropped before the window is key.
+        .task {
+            await Task.yield()
+            focused = true
+        }
     }
 
     private func send() {
