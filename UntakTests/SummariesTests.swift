@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import UntakCore
+@testable import Untak
 
 @Suite struct SummariesTests {
     let now = Date.now

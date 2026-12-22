@@ -1,6 +1,5 @@
 import SwiftData
 import SwiftUI
-import UntakCore
 
 enum SidebarSection: String, CaseIterable, Identifiable {
     case chat = "Chat", now = "Now", waiting = "Waiting", investigations = "Investigations", someday = "Someday", done = "Done"

@@ -1,7 +1,6 @@
 import AppKit
 import SwiftData
 import SwiftUI
-import UntakCore
 
 @main
 struct UntakApp: App {

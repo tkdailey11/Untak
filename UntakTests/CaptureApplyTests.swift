@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 import Testing
-@testable import UntakCore
+@testable import Untak
 
 @MainActor @Suite struct CaptureApplyTests {
     func container() throws -> ModelContext {

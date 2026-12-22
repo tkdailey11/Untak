@@ -1,6 +1,5 @@
 import SwiftData
 import SwiftUI
-import UntakCore
 
 struct ChatView: View {
     let items: [WorkItem]

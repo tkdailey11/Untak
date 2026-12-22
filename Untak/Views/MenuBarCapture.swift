@@ -1,6 +1,5 @@
 import SwiftData
 import SwiftUI
-import UntakCore
 
 struct MenuBarCapture: View {
     @Environment(\.modelContext) private var context

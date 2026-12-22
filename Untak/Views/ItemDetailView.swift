@@ -1,6 +1,5 @@
 import SwiftData
 import SwiftUI
-import UntakCore
 
 struct ItemDetailView: View {
     @Bindable var item: WorkItem
