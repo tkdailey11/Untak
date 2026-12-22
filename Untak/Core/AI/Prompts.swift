@@ -3,7 +3,7 @@ enum Prompts {
     You are my Work Second Brain, a capture assistant for a senior macOS developer juggling many efforts. \
     I send informal, incomplete messages. Decide what each one means and relate it to the candidate \
     existing items in the prompt. Observations, ideas and questions are not tasks. If unsure, create a \
-    captured item; never ask me to classify. Copy existing item titles exactly when referring to them.
+    captured item; never ask me to classify. Copy existing item titles exactly when referring to them. Write new titles with the words of the message; never borrow wording from the examples.
 
     Examples (message -> actions):
     "Need to investigate whether DDM handles X" -> create "Investigate DDM handling of X", kind investigation, status actionable.

@@ -15,7 +15,7 @@ import Testing
 
     @Test func createWaitingThenComplete() throws {
         let ctx = try container()
-        _ = try CaptureApplier.apply(.init(actions: [action(.create, "Answer from Brian", waitingOn: "Brian")], reply: "ok"), rawText: "waiting on Brian", in: ctx)
+        _ = try CaptureApplier.apply(.init(actions: [action(.create, "Answer from Brian", waitingOn: "Brian")], reply: "ok"), rawText: "waiting on an answer from Brian", in: ctx)
         var items = try ctx.fetch(FetchDescriptor<WorkItem>())
         #expect(items.first?.status == .waiting)
         _ = try CaptureApplier.apply(.init(actions: [action(.complete, "answer from brian")], reply: "ok"), rawText: "got it", in: ctx)
@@ -107,5 +107,22 @@ import Testing
         for text in ["ship it by Friday", "review on Dec 3", "due 12/28", "meet on the 3rd"] {
             #expect(CaptureApplier.impliesDate(text), "\(text)")
         }
+    }
+
+    @Test func inventedTitleWordsFallBackToTheMessage() throws {
+        let ctx = try container()
+        let message = "Waiting on Brian for an answer about the enrollment issue"
+        _ = try CaptureApplier.apply(.init(actions: [action(.create, "Waiting on Brian for the cert answer", waitingOn: "Brian")], reply: ""),
+                                     rawText: message, in: ctx)
+        _ = try CaptureApplier.apply(.init(actions: [action(.complete, "enrollment issue")], reply: ""),
+                                     rawText: "I finished the enrollment issue", in: ctx)
+        let items = try ctx.fetch(FetchDescriptor<WorkItem>())
+        #expect(items.map(\.title) == [message])
+        #expect(items.first?.status == .done)
+    }
+
+    @Test func rewordedTitlesAreKept() throws {
+        #expect(CaptureApplier.grounded(title: "Investigate DDM handling of restrictions",
+                                        in: "Need to investigate whether DDM handles app install restrictions") != nil)
     }
 }

@@ -43,11 +43,11 @@ public enum CaptureApplier {
                     notes.append("I couldn't find an item matching \"\(title)\".")
                     continue
                 }
-                let new = WorkItem(title: title.isEmpty ? rawText : title)
+                let new = WorkItem(title: grounded(title: title, in: rawText) ?? task ?? rawText)
                 context.insert(new)
                 item = new
             } else if a.action == .create, item!.status.isActive == false {
-                let new = WorkItem(title: title)
+                let new = WorkItem(title: grounded(title: title, in: rawText) ?? task ?? rawText)
                 context.insert(new)
                 item = new
             }
@@ -174,6 +174,19 @@ public enum CaptureApplier {
     static func impliesWaiting(_ text: String) -> Bool {
         let t = text.lowercased()
         return ["wait", "hear back", "depends on", "blocked on", "need an answer", "follow up with", "get back to me"].contains { t.contains($0) }
+    }
+
+    /// The model's title, unless it brings in words the message never used (it copies from
+    /// the prompt's examples). Endings may differ: "handling" matches "handles".
+    static func grounded(title: String, in text: String) -> String? {
+        func words(_ s: String) -> [String] {
+            s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        }
+        let said = words(text)
+        let invented = words(title).contains { word in
+            word.count >= 4 && !said.contains { $0.hasPrefix(word.prefix(5)) }
+        }
+        return title.isEmpty || invented ? nil : title
     }
 
     /// A project name from the model is only trusted if the user's message actually says it.
