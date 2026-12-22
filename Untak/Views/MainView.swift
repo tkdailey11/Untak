@@ -53,7 +53,6 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
 struct MainView: View {
     @Query(sort: \WorkItem.updatedAt, order: .reverse) private var items: [WorkItem]
-    @Query(sort: \Project.name) private var projects: [Project]
     @State private var section: SidebarSection? = .chat
     @State private var selection: WorkItem?
     @State private var pendingDelete: WorkItem?
@@ -65,13 +64,7 @@ struct MainView: View {
                 Label(s.rawValue, systemImage: s.symbol)
             }
             .navigationSplitViewColumnWidth(min: 150, ideal: 170)
-            .safeAreaInset(edge: .bottom) {
-                Picker("Focus", selection: focus) {
-                    Text("None").tag(Project?.none)
-                    ForEach(projects) { Text($0.name).tag(Optional($0)) }
-                }
-                .padding(10)
-            }
+            .safeAreaInset(edge: .top) { FocusControl() }
         } detail: {
             switch section ?? .chat {
             case .chat:
@@ -119,14 +112,6 @@ struct MainView: View {
         .frame(minWidth: 820, minHeight: 520)
     }
 
-    private var focus: Binding<Project?> {
-        Binding(get: { projects.first(where: \.isCurrentFocus) },
-                set: {
-                    Project.setFocus($0, among: projects)
-                    try? context.save()
-                })
-    }
-
     private func addItem() {
         guard let item = (section ?? .chat).newItem() else { return }
         context.insert(item)
@@ -137,6 +122,56 @@ struct MainView: View {
     private func delete(_ item: WorkItem) {
         if selection == item { selection = nil }
         context.delete(item)
+        try? context.save()
+    }
+}
+
+/// Which project gets the ranking boost.
+struct FocusControl: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Project.name) private var projects: [Project]
+    @State private var naming = false
+    @State private var name = ""
+
+    private var focused: Project? { projects.first(where: \.isCurrentFocus) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Current focus").font(.headline)
+            Menu(focused?.name ?? "None") {
+                Picker("Current focus", selection: Binding(get: { focused }, set: setFocus)) {
+                    Text("None").tag(Project?.none)
+                    ForEach(projects) { Text($0.name).tag(Optional($0)) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                Divider()
+                Button("New Project…") { naming = true }
+            }
+            Text("Boosts this project in What next?")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .alert("New Project", isPresented: $naming) {
+            TextField("Name", text: $name)
+            Button("Add and Focus") {
+                if let project = Project.named(name, among: projects, in: context) {
+                    // A just-created project isn't in the query results yet.
+                    setFocus(project)
+                    project.isCurrentFocus = true
+                    try? context.save()
+                }
+                name = ""
+            }
+            Button("Cancel", role: .cancel) { name = "" }
+        }
+    }
+
+    private func setFocus(_ project: Project?) {
+        Project.setFocus(project, among: projects)
         try? context.save()
     }
 }
