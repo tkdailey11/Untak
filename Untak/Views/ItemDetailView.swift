@@ -4,7 +4,10 @@ import SwiftUI
 struct ItemDetailView: View {
     @Bindable var item: WorkItem
     let onDelete: () -> Void
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Project.name) private var projects: [Project]
     @State private var note = ""
+    @State private var newProject = ""
     @State private var noteType = EntryType.note
 
     var body: some View {
@@ -16,8 +19,19 @@ struct ItemDetailView: View {
             Picker("Priority", selection: $item.priority) { ForEach(ItemPriority.allCases, id: \.self) { Text("\($0)") } }
             Toggle("Blocked", isOn: $item.isBlocked)
             TextField("Waiting on", text: Binding(get: { item.waitingOn ?? "" }, set: { item.waitingOn = $0.isEmpty ? nil : $0 }))
-            DatePicker("Due", selection: Binding(get: { item.dueDate ?? .now }, set: { item.dueDate = $0 }), displayedComponents: .date)
-            if item.dueDate != nil { Button("Clear due date") { item.dueDate = nil } }
+            // A picker alone would show today for items that have no date.
+            Toggle("Has due date", isOn: Binding(get: { item.dueDate != nil },
+                                                 set: { item.dueDate = $0 ? Calendar.current.startOfDay(for: .now) : nil }))
+            if item.dueDate != nil {
+                DatePicker("Due", selection: Binding(get: { item.dueDate ?? .now }, set: { item.dueDate = $0 }), displayedComponents: .date)
+            }
+
+            Picker("Project", selection: $item.project) {
+                Text("None").tag(Project?.none)
+                ForEach(projects) { Text($0.name).tag(Optional($0)) }
+            }
+            TextField("New project", text: $newProject, prompt: Text("Name, then Return"))
+                .onSubmit(addProject)
 
             LabeledContent("Snoozed") {
                 Text(item.isSnoozed() ? "Until \(item.snoozeUntil!.formatted(date: .abbreviated, time: .omitted))" : "No")
@@ -42,6 +56,12 @@ struct ItemDetailView: View {
         }
         .formStyle(.grouped)
         .onChange(of: item.status) { item.touch() }
+    }
+
+    private func addProject() {
+        guard let project = Project.named(newProject, among: projects, in: context) else { return }
+        item.project = project
+        newProject = ""
     }
 
     private func addNote() {

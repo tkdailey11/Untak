@@ -78,6 +78,21 @@ public final class Project {
         self.aliases = aliases
     }
 
+    /// Makes `project` the only focus; nil clears it.
+    public static func setFocus(_ project: Project?, among all: [Project]) {
+        for p in all { p.isCurrentFocus = p === project }
+    }
+
+    /// The project with this name (ignoring case), or a new one. Nil for a blank name.
+    public static func named(_ name: String, among all: [Project], in context: ModelContext) -> Project? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        if let p = all.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) { return p }
+        let p = Project(name: name)
+        context.insert(p)
+        return p
+    }
+
     public func matches(_ text: String) -> Bool {
         let t = text.lowercased()
         return ([name] + aliases).contains { !$0.isEmpty && t.contains($0.lowercased()) }

@@ -28,6 +28,16 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The list to open to show this item.
+    static func containing(_ item: WorkItem, now: Date = .now) -> SidebarSection {
+        if !item.status.isActive { .done }
+        else if item.isSnoozed(at: now) { .snoozed }
+        else if item.status == .someday { .someday }
+        else if item.status == .waiting { .waiting }
+        else if item.kind == .investigation { .investigations }
+        else { .now }
+    }
+
     /// A blank item that belongs in this list; nil where adding makes no sense.
     func newItem() -> WorkItem? {
         let title = "New item"
@@ -43,6 +53,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
 struct MainView: View {
     @Query(sort: \WorkItem.updatedAt, order: .reverse) private var items: [WorkItem]
+    @Query(sort: \Project.name) private var projects: [Project]
     @State private var section: SidebarSection? = .chat
     @State private var selection: WorkItem?
     @State private var pendingDelete: WorkItem?
@@ -54,10 +65,20 @@ struct MainView: View {
                 Label(s.rawValue, systemImage: s.symbol)
             }
             .navigationSplitViewColumnWidth(min: 150, ideal: 170)
+            .safeAreaInset(edge: .bottom) {
+                Picker("Focus", selection: focus) {
+                    Text("None").tag(Project?.none)
+                    ForEach(projects) { Text($0.name).tag(Optional($0)) }
+                }
+                .padding(10)
+            }
         } detail: {
             switch section ?? .chat {
             case .chat:
-                ChatView(items: items)
+                ChatView(items: items) { item in
+                    section = .containing(item)
+                    selection = item
+                }
             case let s:
                 HSplitView {
                     List(s.items(from: items), selection: $selection) { item in
@@ -96,6 +117,14 @@ struct MainView: View {
             Text("The item and its log are removed permanently.")
         }
         .frame(minWidth: 820, minHeight: 520)
+    }
+
+    private var focus: Binding<Project?> {
+        Binding(get: { projects.first(where: \.isCurrentFocus) },
+                set: {
+                    Project.setFocus($0, among: projects)
+                    try? context.save()
+                })
     }
 
     private func addItem() {

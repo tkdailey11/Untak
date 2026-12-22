@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ChatView: View {
     let items: [WorkItem]
+    let onShow: (WorkItem) -> Void
     @Environment(\.modelContext) private var context
     @Query(sort: \Capture.createdAt) private var captures: [Capture]
     @State private var input = ""
@@ -19,6 +20,13 @@ struct ChatView: View {
                     ForEach(captures) { c in
                         bubble(c.text, mine: true)
                         if !c.reply.isEmpty { bubble(c.reply, mine: false) }
+                        // Deleted items simply drop out.
+                        ForEach(items.filter { c.itemIDs.contains($0.id) }) { item in
+                            Button("Show \"\(item.title)\"", systemImage: "arrow.right.circle") { onShow(item) }
+                                .buttonStyle(.link)
+                                .font(.caption)
+                                .lineLimit(1)
+                        }
                     }
                     ForEach(adhoc, id: \.self) { bubble($0, mine: false) }
                 }
