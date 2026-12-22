@@ -34,6 +34,16 @@ public final class WorkItem {
         lastTouchedAt = date
     }
 
+    public func isSnoozed(at now: Date = .now) -> Bool {
+        snoozeUntil.map { $0 > now } ?? false
+    }
+
+    /// Hidden until the start of the day `days` from now.
+    public func snooze(days: Int, now: Date = .now, calendar: Calendar = .current) {
+        snoozeUntil = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: now))
+        updatedAt = now
+    }
+
     public func addEntry(_ text: String, type: EntryType = .note, at date: Date = .now) {
         entries.append(Entry(text: text, type: type, createdAt: date))
         touch(date)

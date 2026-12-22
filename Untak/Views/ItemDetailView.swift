@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ItemDetailView: View {
     @Bindable var item: WorkItem
+    let onDelete: () -> Void
     @State private var note = ""
     @State private var noteType = EntryType.note
 
@@ -18,6 +19,11 @@ struct ItemDetailView: View {
             DatePicker("Due", selection: Binding(get: { item.dueDate ?? .now }, set: { item.dueDate = $0 }), displayedComponents: .date)
             if item.dueDate != nil { Button("Clear due date") { item.dueDate = nil } }
 
+            LabeledContent("Snoozed") {
+                Text(item.isSnoozed() ? "Until \(item.snoozeUntil!.formatted(date: .abbreviated, time: .omitted))" : "No")
+                SnoozeMenu(item: item).fixedSize()
+            }
+
             Section("Log") {
                 HStack {
                     Picker("", selection: $noteType) { ForEach(EntryType.allCases, id: \.self) { Text($0.rawValue) } }.labelsHidden().frame(width: 110)
@@ -31,6 +37,8 @@ struct ItemDetailView: View {
                     }
                 }
             }
+
+            Button("Delete Item…", role: .destructive, action: onDelete)
         }
         .formStyle(.grouped)
         .onChange(of: item.status) { item.touch() }

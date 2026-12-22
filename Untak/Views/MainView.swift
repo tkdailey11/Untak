@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 
 enum SidebarSection: String, CaseIterable, Identifiable {
-    case chat = "Chat", now = "Now", waiting = "Waiting", investigations = "Investigations", someday = "Someday", done = "Done"
+    case chat = "Chat", now = "Now", waiting = "Waiting", investigations = "Investigations", someday = "Someday", snoozed = "Snoozed", done = "Done"
     var id: Self { self }
     var symbol: String {
         switch self {
@@ -11,7 +11,32 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .waiting: "hourglass"
         case .investigations: "magnifyingglass"
         case .someday: "moon.zzz"
+        case .snoozed: "clock"
         case .done: "checkmark.circle"
+        }
+    }
+
+    func items(from all: [WorkItem], now: Date = .now) -> [WorkItem] {
+        switch self {
+        case .chat: []
+        case .now: PrioritizationEngine.rank(all, now: now) + all.filter { $0.isBlocked && $0.status.isActive && !$0.isSnoozed(at: now) }
+        case .waiting: all.filter { $0.status == .waiting }
+        case .investigations: all.filter { $0.kind == .investigation && $0.status.isActive }
+        case .someday: all.filter { $0.status == .someday }
+        case .snoozed: all.filter { $0.status.isActive && $0.isSnoozed(at: now) }
+        case .done: all.filter { !$0.status.isActive }
+        }
+    }
+
+    /// A blank item that belongs in this list; nil where adding makes no sense.
+    func newItem() -> WorkItem? {
+        let title = "New item"
+        return switch self {
+        case .now: WorkItem(title: title, status: .actionable)
+        case .waiting: WorkItem(title: title, status: .waiting)
+        case .investigations: WorkItem(title: title, kind: .investigation, status: .actionable)
+        case .someday: WorkItem(title: title, kind: .idea, status: .someday)
+        case .chat, .snoozed, .done: nil
         }
     }
 }
@@ -20,6 +45,8 @@ struct MainView: View {
     @Query(sort: \WorkItem.updatedAt, order: .reverse) private var items: [WorkItem]
     @State private var section: SidebarSection? = .chat
     @State private var selection: WorkItem?
+    @State private var pendingDelete: WorkItem?
+    @Environment(\.modelContext) private var context
 
     var body: some View {
         NavigationSplitView {
@@ -33,29 +60,70 @@ struct MainView: View {
                 ChatView(items: items)
             case let s:
                 HSplitView {
-                    List(filtered(s), selection: $selection) { item in
+                    List(s.items(from: items), selection: $selection) { item in
                         ItemRow(item: item).tag(item)
+                            .contextMenu {
+                                SnoozeMenu(item: item)
+                                Button("Delete…", role: .destructive) { pendingDelete = item }
+                            }
                     }
-                    .frame(minWidth: 240)
+                    .frame(minWidth: 240, maxHeight: .infinity)
+                    .onDeleteCommand { pendingDelete = selection }
                     if let selection {
-                        ItemDetailView(item: selection)
+                        // Per-item identity, so switching items isn't seen as a status change.
+                        ItemDetailView(item: selection, onDelete: { pendingDelete = selection })
+                            .id(selection.persistentModelID)
+                            .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         ContentUnavailableView("Select an item", systemImage: "tray")
+                            .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
+                // Without this the split view shrinks to its content and floats mid-window.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+        .toolbar {
+            Button("New Item", systemImage: "plus", action: addItem)
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled((section ?? .chat).newItem() == nil)
+        }
+        .confirmationDialog("Delete \"\(pendingDelete?.title ?? "")\"?",
+                            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                            presenting: pendingDelete) { item in
+            Button("Delete", role: .destructive) { delete(item) }
+        } message: { _ in
+            Text("The item and its log are removed permanently.")
         }
         .frame(minWidth: 820, minHeight: 520)
     }
 
-    private func filtered(_ s: SidebarSection) -> [WorkItem] {
-        switch s {
-        case .chat: []
-        case .now: PrioritizationEngine.rank(items) + items.filter { $0.isBlocked && $0.status.isActive }
-        case .waiting: items.filter { $0.status == .waiting }
-        case .investigations: items.filter { $0.kind == .investigation && $0.status.isActive }
-        case .someday: items.filter { $0.status == .someday }
-        case .done: items.filter { !$0.status.isActive }
+    private func addItem() {
+        guard let item = (section ?? .chat).newItem() else { return }
+        context.insert(item)
+        try? context.save()
+        selection = item
+    }
+
+    private func delete(_ item: WorkItem) {
+        if selection == item { selection = nil }
+        context.delete(item)
+        try? context.save()
+    }
+}
+
+struct SnoozeMenu: View {
+    let item: WorkItem
+
+    var body: some View {
+        Menu("Snooze") {
+            Button("Until tomorrow") { item.snooze(days: 1) }
+            Button("For 3 days") { item.snooze(days: 3) }
+            Button("For a week") { item.snooze(days: 7) }
+            if item.isSnoozed() {
+                Divider()
+                Button("Wake now") { item.snoozeUntil = nil }
+            }
         }
     }
 }
@@ -70,6 +138,7 @@ struct ItemRow: View {
                 if let p = item.project { Text(p.name) }
                 if item.isBlocked { Text("blocked").foregroundStyle(.red) }
                 if let w = item.waitingOn { Text("on \(w)") }
+                if item.isSnoozed(), let until = item.snoozeUntil { Text("until \(until.formatted(date: .abbreviated, time: .omitted))") }
             }
             .font(.caption).foregroundStyle(.secondary)
         }

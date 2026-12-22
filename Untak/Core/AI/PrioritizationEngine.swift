@@ -37,15 +37,14 @@ public enum PrioritizationEngine {
 
     public static func isAdvanceable(_ item: WorkItem, now: Date = .now) -> Bool {
         guard item.status.isActive, item.status != .someday, item.status != .waiting, !item.isBlocked else { return false }
-        if let snooze = item.snoozeUntil, snooze > now { return false }
-        return true
+        return !item.isSnoozed(at: now)
     }
 
     public static func recommend(from items: [WorkItem], now: Date = .now) -> Recommendation? {
         guard let best = rank(items, now: now).first else { return nil }
         let bestScore = score(best, now: now)
         let blocked = items
-            .filter { $0.status.isActive && $0.status != .someday && $0.isBlocked && score($0, now: now) > bestScore }
+            .filter { $0.status.isActive && $0.status != .someday && $0.isBlocked && !$0.isSnoozed(at: now) && score($0, now: now) > bestScore }
             .max { score($0, now: now) < score($1, now: now) }
         return Recommendation(item: best, score: bestScore, bypassedBlocked: blocked)
     }
@@ -53,7 +52,7 @@ public enum PrioritizationEngine {
     /// Open loops that have gone quiet: waiting, committed, or investigations untouched for `days`.
     public static func forgotten(_ items: [WorkItem], olderThanDays days: Int = 3, now: Date = .now) -> [WorkItem] {
         items.filter {
-            $0.status.isActive && $0.status != .someday
+            $0.status.isActive && $0.status != .someday && !$0.isSnoozed(at: now)
                 && ($0.status == .waiting || $0.status == .committed || $0.kind == .investigation || $0.isBlocked)
                 && now.timeIntervalSince($0.lastTouchedAt) > Double(days) * 86_400
         }.sorted { $0.lastTouchedAt < $1.lastTouchedAt }
